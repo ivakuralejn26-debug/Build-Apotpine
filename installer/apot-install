@@ -1,14 +1,4 @@
-#!/bin/sh
-# ApotPine installer. Основан на setup-alpine из alpine-conf 3.22.0, сильно переделан.
-# Производная работа от alpine-conf (лицензия MIT, https://gitlab.alpinelinux.org/alpine/alpine-conf):
-# уведомление об авторских правах и текст лицензии оригинала нужно сохранить в проекте (THIRD_PARTY).
-# Отличия от оригинала:
-#   - swap не создаётся (SWAP_SIZE=0);
-#   - команда apot-install вместо setup-alpine;
-#   - вопроса про SSH-сервер нет: sshd включён всегда, пакеты из packages.txt скачиваются одной транзакцией при установке на диск (в RAM live не ставятся);
-#   - зеркало выбирается нашим setup-apkrepos (короткий список, main + community);
-#   - в установленную систему кладутся своё приветствие с адресом веб-панели, логотип fastfetch и os-release ApotPine;
-#   - убраны режимы -a, -c, -e, поддержка Xen и LXC, загрузка answer-файла по URL.
+
 
 PROGRAM=apot-install
 PREFIX=/usr
