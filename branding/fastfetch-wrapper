@@ -1,0 +1,17 @@
+#!/bin/sh
+# ApotPine: обёртка над fastfetch (ставится как /usr/local/bin/fastfetch).
+# Подключает фирменный конфиг (имя ApotPine и логотип), если пользователь не указал свой
+# конфиг (-c/--config) и не завёл ~/.config/fastfetch/config.jsonc.
+REAL=/usr/bin/fastfetch
+CFG=/etc/apotpine/fastfetch.jsonc
+
+for arg in "$@"; do
+	case "$arg" in
+		-c|--config|--config=*) exec "$REAL" "$@";;
+	esac
+done
+
+if [ -e "${XDG_CONFIG_HOME:-$HOME/.config}/fastfetch/config.jsonc" ] || [ ! -r "$CFG" ]; then
+	exec "$REAL" "$@"
+fi
+exec "$REAL" -c "$CFG" "$@"

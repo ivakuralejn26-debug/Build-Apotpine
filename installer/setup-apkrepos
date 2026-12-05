@@ -1,0 +1,191 @@
+#!/bin/sh
+# ApotPine: замена setup-apkrepos из alpine-conf 3.22.
+# Производная работа от alpine-conf (лицензия MIT): уведомление об авторских правах оригинала нужно сохранить (THIRD_PARTY).
+# Отличия от оригинала:
+#   - файл репозиториев перезаписывается (а не дополняется), дублей нет;
+#   - main и community всегда включены вместе, пункта "community" в меню нет;
+#   - нет пунктов random / edit / show mirrorlist;
+#   - вместо скачивания полного mirrors.txt показывается короткий список из mirrors.list,
+#     он обязан помещаться на один экран терминала;
+#   - "f" проверяет только зеркала из этого списка (быстрее полного перебора).
+
+PROGRAM=setup-apkrepos
+PREFIX=/usr
+: ${LIBDIR=$PREFIX/lib}
+. "$LIBDIR/libalpine.sh"
+
+: ${ROOT:=/}
+: ${MIRRORS_FILE:=/usr/share/apotpine/mirrors.list}
+APKREPOS_PATH="${ROOT}etc/apk/repositories"
+if [ "$ROOT" != "/" ]; then
+	apk_root_opt="--root $ROOT"
+fi
+
+usage() {
+	cat <<-__EOF__
+		usage: setup-apkrepos [-1|-f|-h]
+
+		Setup apk repositories (main + community)
+
+		options:
+		 -1  Use the first mirror from the list and do not prompt
+		 -f  Find and use the fastest mirror and do not prompt
+		 -h  Show this help
+	__EOF__
+	exit $1
+}
+
+# Версия репозитория: из уже настроенных репозиториев или из /etc/alpine-release
+get_alpine_release() {
+	local version="$(grep -Eom1 '[^/]+/main/?$' "${ROOT}"etc/apk/repositories 2>/dev/null | grep -Eo '^[^/]+' \
+		|| cat "${ROOT}"etc/alpine-release 2>/dev/null)"
+	case "$version" in
+		*_git*|*_alpha*) release="edge";;
+		[0-9]*.[0-9]*.[0-9]*) release=v${version%.[0-9]*};;
+		v[0-9]*.[0-9]*) release="$version";;
+		*) release="edge";;
+	esac
+}
+
+# Сколько записей помещается на экран: 3 строки заголовка setup-alpine, заголовок списка,
+# пустая строка, "f", "skip", пустая строка, приглашение, строка после Enter = 10 строк
+screen_max() {
+	local rows="$(stty size 2>/dev/null | cut -d' ' -f1)"
+	case "$rows" in ''|0|*[!0-9]*) rows=24;; esac
+	local max=$((rows - 10))
+	[ $max -ge 1 ] || max=1
+	echo $max
+}
+
+load_list() {
+	LIST="$(grep -vE '^[[:space:]]*(#|$)' "$MIRRORS_FILE" | head -n "$(screen_max)")"
+	shown="$(echo "$LIST" | grep -c .)"
+}
+
+url_of() {
+	echo "$LIST" | awk -v n="$1" 'NR==n {print $1}'
+}
+
+show_menu() {
+	echo "Choose a mirror:"
+	echo "$LIST" | awk '{
+		url=$1; $1=""; sub(/^[ \t]+/, ""); label=$0
+		if (label == "") { label=url; sub(/^[a-z]+:\/\//, "", label); sub(/\/.*/, "", label) }
+		printf " %2d) %s\n", NR, label
+	}'
+	echo
+	echo " (f)    Find and use fastest mirror"
+	echo " (skip) Keep the current repositories"
+	echo
+}
+
+# Принимает базовый URL зеркала; лишние /main, /community и /vX.Y отбрасывает
+normalize_url() {
+	local u="${1%/}"
+	u="${u%/main}"
+	u="${u%/community}"
+	case "$u" in
+		*/v[0-9]*.[0-9]*|*/edge) u="${u%/*}";;
+	esac
+	echo "$u"
+}
+
+write_repos() {
+	local base="${1%/}"
+	mkdir -p "${APKREPOS_PATH%/*}"
+	{
+		echo "$base/$release/main"
+		echo "$base/$release/community"
+	} > "$APKREPOS_PATH"
+	echo "Using mirror ${base#*://}"
+}
+
+time_cmd() {
+	local start="$(cut -d ' ' -f1 /proc/uptime)"
+	"$@" >&2 || return
+	awk -v start=$start -v end=$(cut -d ' ' -f1 /proc/uptime) 'BEGIN {print end - start; exit}'
+}
+
+find_fastest() {
+	local arch="$(apk --print-arch)" url t
+	echo "$LIST" | awk '{print $1}' | while read -r url; do
+		t="$(time_cmd wget --spider -q -T 5 -t 1 "${url%/}/$release/main/$arch/APKINDEX.tar.gz")"
+		if [ -n "$t" ]; then
+			echo "$t $url"
+			echo "  ${url#*://}: $t s" >&2
+		fi
+	done | sort -nk1,1 | head -n1 | cut -d' ' -f2
+}
+
+mode=interactive
+while getopts "1fh" opt; do
+	case $opt in
+		1) mode=first;;
+		f) mode=fastest;;
+		h) usage 0;;
+		'?') usage 1 >&2;;
+	esac
+done
+shift $(($OPTIND - 1))
+
+if [ ! -r "$MIRRORS_FILE" ]; then
+	echo "Mirror list $MIRRORS_FILE not found" >&2
+	exit 1
+fi
+
+get_alpine_release
+load_list
+changed=false
+
+case "$mode" in
+	first)
+		write_repos "$(url_of 1)" && changed=true
+		;;
+	fastest)
+		echo "Finding fastest mirror..."
+		fastest="$(find_fastest)"
+		if [ -z "$fastest" ]; then
+			echo "Warning! No mirror found" >&2
+			exit 1
+		fi
+		write_repos "$fastest" && changed=true
+		;;
+	interactive)
+		while ! $changed; do
+			show_menu
+			ask "Enter mirror number or URL:" ${APKREPO_DEFAULT_ANSWER:-1}
+			printf "\n"
+			case "$resp" in
+				skip) break;;
+				f)
+					echo "Finding fastest mirror..."
+					fastest="$(find_fastest)"
+					if [ -n "$fastest" ]; then
+						write_repos "$fastest" && changed=true
+					else
+						echo "Warning! No mirror found" >&2
+					fi
+					;;
+				''|*[!0-9]*)
+					case "$resp" in
+						http://*|https://*|ftp://*)
+							write_repos "$(normalize_url "$resp")" && changed=true;;
+						*) echo "Unknown choice: $resp" >&2;;
+					esac
+					;;
+				*)
+					if [ "$resp" -ge 1 ] && [ "$resp" -le "$shown" ]; then
+						write_repos "$(url_of "$resp")" && changed=true
+					else
+						echo "Number out of range: $resp" >&2
+					fi
+					;;
+			esac
+		done
+		;;
+esac
+
+if $changed && [ -z "$APOTPINE_NO_UPDATE" ]; then
+	printf %s "Updating repository indexes... "
+	apk update --quiet $apk_root_opt && echo "done."
+fi

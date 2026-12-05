@@ -1,0 +1,54 @@
+#!/sbin/openrc-run
+# ApotPine: приветствие на экране входа с адресом веб-панели.
+# Устанавливается apot-install только в УСТАНОВЛЕННУЮ систему (в live её нет).
+
+description="Write the ApotPine login greeting with the web panel address"
+
+depend() {
+	need net
+}
+
+get_ip() {
+	ip -4 addr show 2>/dev/null | awk '$1 == "inet" && $2 !~ /^127\./ { sub(/\/.*/, "", $2); print $2; exit }'
+}
+
+write_issue() {
+	local addr="$1"
+	{
+		printf 'Greetings, and welcome to "ApotPine."\n'
+		if [ -n "$addr" ]; then
+			printf 'To access the web panel, please go to the following address: http://%s\n' "$addr"
+		else
+			printf 'The network is not up yet: the web panel address will appear here once it is.\n'
+		fi
+		printf '\n'
+	} > /etc/issue.new
+	if cmp -s /etc/issue /etc/issue.new; then
+		rm -f /etc/issue.new
+	else
+		mv /etc/issue.new /etc/issue
+		# getty читает /etc/issue при каждом показе приглашения: перезапускаем его, чтобы текст обновился
+		pkill -x getty 2>/dev/null
+	fi
+}
+
+start() {
+	ebegin "Updating login greeting"
+	write_issue "$(get_ip)"
+	if [ -z "$(get_ip)" ]; then
+		# адрес по DHCP может появиться позже: ждём до минуты в фоне
+		(
+			i=0
+			while [ $i -lt 30 ]; do
+				sleep 2
+				addr="$(get_ip)"
+				if [ -n "$addr" ]; then
+					write_issue "$addr"
+					break
+				fi
+				i=$((i + 1))
+			done
+		) </dev/null >/dev/null 2>&1 &
+	fi
+	eend 0
+}

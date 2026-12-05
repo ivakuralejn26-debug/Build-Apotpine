@@ -1,0 +1,354 @@
+#!/bin/sh
+# ApotPine installer. Основан на setup-alpine из alpine-conf 3.22.0, сильно переделан.
+# Производная работа от alpine-conf (лицензия MIT, https://gitlab.alpinelinux.org/alpine/alpine-conf):
+# уведомление об авторских правах и текст лицензии оригинала нужно сохранить в проекте (THIRD_PARTY).
+# Отличия от оригинала:
+#   - swap не создаётся (SWAP_SIZE=0);
+#   - команда apot-install вместо setup-alpine;
+#   - вопроса про SSH-сервер нет: sshd включён всегда, пакеты из packages.txt скачиваются одной транзакцией при установке на диск (в RAM live не ставятся);
+#   - зеркало выбирается нашим setup-apkrepos (короткий список, main + community);
+#   - в установленную систему кладутся своё приветствие с адресом веб-панели, логотип fastfetch и os-release ApotPine;
+#   - убраны режимы -a, -c, -e, поддержка Xen и LXC, загрузка answer-файла по URL.
+
+PROGRAM=apot-install
+PREFIX=/usr
+: ${LIBDIR=$PREFIX/lib}
+. "$LIBDIR/libalpine.sh"
+
+: ${ROOT:=/}
+: ${APOT_SHARE:=/usr/share/apotpine}
+: ${APOT_APKREPOS:=/usr/local/sbin/setup-apkrepos}
+
+if [ -t 1 ]; then
+	COLCYAN="\e[36m"
+	COLWHITE="\e[97m"
+	COLRESET="\e[0m"
+else
+	COLCYAN=""
+	COLWHITE=""
+	COLRESET=""
+fi
+
+print_heading1() {
+	printf "${COLCYAN}%s${COLRESET}\n" "$1"
+}
+
+print_heading2() {
+	printf "${COLWHITE}%s${COLRESET}\n" "$1"
+}
+
+run_setup_interfaces() {
+	local restart=
+	[ -n "$rst_if" ] && restart="-r"
+
+	if [ -n "$WIFIOPTS" ]; then
+		setup-interfaces -w "$WIFIOPTS" $restart "$@"
+	else
+		setup-interfaces $restart "$@"
+	fi
+}
+
+is_kvm_clock() {
+	grep -q "kvm-clock" "$ROOT"sys/devices/system/clocksource/clocksource0/current_clocksource 2>/dev/null
+}
+
+is_virtual_console() {
+	case "$(readlink "$ROOT"/proc/self/fd/0)" in
+		/dev/tty[0-9]*) return 0;;
+	esac
+	return 1
+}
+
+usage() {
+	cat <<__EOF__
+usage: apot-install [-hq] [-f FILE]
+
+Install ApotPine
+
+options:
+ -f  Answer file to use for installation
+ -h  Show this help
+ -q  Quick mode. Ask fewer questions (network and mirror only).
+__EOF__
+	exit $1
+}
+
+read_system_packages() {
+	{ echo openssh; grep -vE '^[[:space:]]*(#|$)' "$APOT_SHARE/packages.txt" 2>/dev/null \
+		| sed 's/[[:space:]]*#.*//'; } | awk '!seen[$0]++' | tr '\n' ' '
+}
+
+# Список пакетов системы читается без вопросов; sshd включается всегда.
+# В live-систему (она живёт в RAM) эти пакеты НЕ ставятся: на 512 МБ gcc и samba туда не поместятся.
+# Они добавляются в world устанавливаемой системы и скачиваются одной транзакцией apk
+# внутри setup-disk (см. prepare_target_apkovl).
+# apk add атомарный: одного несуществующего пакета достаточно, чтобы вся установка системы не
+# состоялась (на диске остаётся загрузчик без ядра: "No configuration file found").
+# Поэтому пакеты, которых нет в выбранных репозиториях, пропускаем с предупреждением.
+filter_available_packages() {
+	local pkg ok= skipped=
+	if ! apk search -e openssh 2>/dev/null | grep -q .; then
+		echo "Warning: package index is not available, the package list was not verified" >&2
+		echo "$APOT_PKGS"
+		return 0
+	fi
+	for pkg in $APOT_PKGS; do
+		if apk search -e "$pkg" 2>/dev/null | grep -q .; then
+			ok="$ok $pkg"
+		else
+			skipped="$skipped $pkg"
+		fi
+	done
+	if [ -n "$skipped" ]; then
+		echo "WARNING: not found in the selected repositories, skipped:$skipped" >&2
+	fi
+	echo $ok
+}
+
+install_default_packages() {
+	APOT_PKGS="$(read_system_packages)"
+	echo
+	print_heading2 " Packages"
+	print_heading2 "----------"
+	APOT_PKGS="$(filter_available_packages)"
+	echo "These packages will be downloaded and installed with the system:"
+	echo "  $APOT_PKGS"
+	# openssh уже лежит в ISO; сеть нужна, только если его вдруг нет
+	apk info -e openssh >/dev/null 2>&1 || apk add openssh || die "Failed to install openssh"
+	rc-update --quiet add sshd default
+}
+
+# Приветствие, fastfetch и имя системы для УСТАНОВЛЕННОЙ системы: всё кладётся прямо в её apkovl
+# (live-система при этом не меняется)
+add_target_branding() {
+	local dir="$1" alpine_ver
+	mkdir -p "$dir"/etc/init.d "$dir"/etc/runlevels/default "$dir"/etc/xdg/fastfetch "$dir"/etc/apotpine
+
+	# приветствие с адресом веб-панели: служба обновляет /etc/issue при загрузке
+	cp "$APOT_SHARE/issue.installed" "$dir"/etc/issue
+	cp "$APOT_SHARE/motd.installed" "$dir"/etc/motd
+	cp "$APOT_SHARE/apot-issue.initd" "$dir"/etc/init.d/apot-issue
+	chmod 755 "$dir"/etc/init.d/apot-issue
+	ln -sf /etc/init.d/apot-issue "$dir"/etc/runlevels/default/apot-issue
+
+	# fastfetch: конфиг и логотип лежат в /etc/apotpine, а обёртка /usr/local/bin/fastfetch
+	# подключает конфиг сама (в какие системные каталоги fastfetch заглядывает сам, не подтверждено);
+	# ссылка в /etc/xdg/fastfetch оставлена на всякий случай
+	mkdir -p "$dir"/usr/local/bin
+	cp "$APOT_SHARE/fastfetch.jsonc" "$dir"/etc/apotpine/fastfetch.jsonc
+	cp "$APOT_SHARE/logo.txt" "$dir"/etc/apotpine/logo.txt
+	cp "$APOT_SHARE/fastfetch-wrapper" "$dir"/usr/local/bin/fastfetch
+	chmod 755 "$dir"/usr/local/bin/fastfetch
+	ln -sf /etc/apotpine/fastfetch.jsonc "$dir"/etc/xdg/fastfetch/config.jsonc
+
+	# имя системы для fastfetch и других утилит (/etc/alpine-release не трогаем)
+	alpine_ver="$(. "$ROOT"/etc/os-release 2>/dev/null; echo "$VERSION_ID")"
+	rm -f "$dir"/etc/os-release
+	cat > "$dir"/etc/os-release <<__EOF__
+NAME="ApotPine"
+ID=apotpine
+ID_LIKE=alpine
+VERSION_ID=$alpine_ver
+PRETTY_NAME="ApotPine"
+__EOF__
+}
+
+# Собирает apkovl для целевой системы: текущая конфигурация live (lbu package) + пакеты системы в world.
+# Передаётся в setup-disk через -o, поэтому apk add --root скачивает всё одним запуском.
+prepare_target_apkovl() {
+	local dir pkg
+	APOT_OVL=/tmp/apot-target.apkovl.tar.gz
+	dir="$(mktemp -d /tmp/apot-ovl.XXXXXX)" || die "Failed to create temporary directory"
+	lbu package - | tar -C "$dir" -zx || die "Failed to package system configuration"
+	mkdir -p "$dir"/etc/apk
+	# локальные репозитории (ISO) в установленной системе не нужны
+	[ -f "$dir"/etc/apk/repositories ] && sed -i -e 's:^/:#/:' "$dir"/etc/apk/repositories
+	# world должен заканчиваться переводом строки
+	if [ -s "$dir"/etc/apk/world ] && [ -n "$(tail -c1 "$dir"/etc/apk/world)" ]; then
+		echo >> "$dir"/etc/apk/world
+	fi
+	for pkg in $APOT_PKGS; do
+		grep -qxF "$pkg" "$dir"/etc/apk/world 2>/dev/null || echo "$pkg" >> "$dir"/etc/apk/world
+	done
+	add_target_branding "$dir"
+	(cd "$dir" && tar -czf "$APOT_OVL" *) || die "Failed to create installation overlay"
+	rm -rf "$dir"
+}
+
+while getopts "f:hq" opt ; do
+	case $opt in
+		f) USEANSWERFILE="$OPTARG";;
+		h) usage 0;;
+		q) empty_root_password=1; quick=1; APKREPOSOPTS="-1"; HOSTNAMEOPTS="alpine";;
+		'?') usage "1" >&2;;
+	esac
+done
+shift $(expr $OPTIND - 1)
+
+if [ -n "$USEANSWERFILE" ]; then
+	USEANSWERFILE=$(realpath "$USEANSWERFILE")
+	[ -e "$USEANSWERFILE" ] && . "$USEANSWERFILE"
+fi
+
+printf "\n\n"
+print_heading1 " APOTPINE INSTALL"
+print_heading1 "------------------"
+
+# keymap
+if is_virtual_console || [ -n "$KEYMAPOPTS" ]; then
+	echo
+	print_heading2 " Keymap"
+	print_heading2 "--------"
+	setup-keymap ${KEYMAPOPTS}
+fi
+
+# hostname
+echo
+print_heading2 " Hostname"
+print_heading2 "----------"
+setup-hostname ${HOSTNAMEOPTS} && if [ -z "$SSH_CONNECTION" ]; then
+	if rc-service --quiet networking status; then
+		# manually restart networking, forcing this script to wait until networking starts
+		rc-service --quiet networking stop
+		rc-service --quiet hostname restart
+		rc-service --quiet networking start
+	else
+		rc-service --quiet hostname restart
+	fi
+fi
+setup-devd -C mdev # just to bootstrap
+
+# interface
+[ -z "$SSH_CONNECTION" ] && rst_if=1
+echo
+print_heading2 " Interface"
+print_heading2 "-----------"
+if [ -n "$INTERFACESOPTS" ]; then
+	if [ "$INTERFACESOPTS" != none ]; then
+		printf "%s" "$INTERFACESOPTS" | run_setup_interfaces -i
+	fi
+else
+	run_setup_interfaces ${quick:+-a}
+fi
+
+# setup up dns if no dhcp was configured
+if [ -f "$ROOT"/etc/network/interfaces ] && ! grep -q '^iface.*dhcp' "$ROOT"/etc/network/interfaces; then
+	setup-dns ${DNSOPTS}
+fi
+
+# root password (passwd из /usr/local/sbin: без предупреждений о слабом пароле)
+if [ -z "$empty_root_password" ]; then
+	echo
+	print_heading2 " Root Password"
+	print_heading2 "---------------"
+	while ! $MOCK passwd ; do
+		echo "Please retry."
+	done
+fi
+
+# timezone
+if [ -z "$quick" ]; then
+	echo
+	print_heading2 " Timezone"
+	print_heading2 "----------"
+	setup-timezone ${TIMEZONEOPTS}
+fi
+
+echo
+rc-update --quiet add networking boot
+rc-update --quiet add seedrng boot || rc-update --quiet add urandom boot
+svc_list="cron crond"
+if [ -e /dev/input/event0 ]; then
+	# Only enable acpid for systems with input events entries
+	svc_list="$svc_list acpid"
+fi
+for svc in $svc_list; do
+	if rc-service --exists $svc; then
+		rc-update --quiet add $svc
+	fi
+done
+
+# start up the services
+$MOCK openrc ${SSH_CONNECTION:+-n} boot
+$MOCK openrc ${SSH_CONNECTION:+-n} default
+
+# update /etc/hosts - after we have got dhcp address
+_dn=$(sed -n \
+-e '/^domain[[:space:]][[:space:]]*/{s///;s/\([^[:space:]]*\).*$/\1/;h;}' \
+-e '/^search[[:space:]][[:space:]]*/{s///;s/\([^[:space:]]*\).*$/\1/;h;}' \
+-e '${g;p;}' "$ROOT"/etc/resolv.conf 2>/dev/null)
+
+_hn=$(hostname)
+_hn=${_hn%%.*}
+
+sed -i -e "s/^127\.0\.0\.1.*/127.0.0.1\t${_hn}.${_dn:-$(get_fqdn my.domain)} ${_hn} localhost.localdomain localhost/" \
+	"$ROOT"/etc/hosts 2>/dev/null
+
+if [ -z "$quick" ]; then
+	echo
+	print_heading2 " Proxy"
+	print_heading2 "-------"
+	setup-proxy -q ${PROXYOPTS}
+fi
+# activate the proxy if configured
+if [ -r "$ROOT/etc/profile" ]; then
+	. "$ROOT/etc/profile"
+fi
+
+if ! is_kvm_clock && [ "$quick" != 1 ]; then
+	echo
+	print_heading2 " Network Time Protocol"
+	print_heading2 "-----------------------"
+	setup-ntp ${NTPOPTS}
+fi
+
+# apk mirror (наш setup-apkrepos)
+echo
+print_heading2 " APK Mirror"
+print_heading2 "------------"
+"$APOT_APKREPOS" ${APKREPOSOPTS}
+
+# openssh и пакеты по умолчанию: сразу после выбора зеркала
+install_default_packages
+
+# lets stop here if in "quick mode"
+if [ "$quick" = 1 ]; then
+	exit 0
+fi
+
+echo
+print_heading2 " User"
+print_heading2 "------"
+setup-user ${USERSSHKEY+-k "$USERSSHKEY"} ${USEROPTS:--a -g 'audio input video netdev'}
+for i in "$ROOT"home/*; do
+	if [ -d "$i" ]; then
+		lbu add $i
+	fi
+done
+
+echo
+print_heading2 " Disk & Install"
+print_heading2 "----------------"
+diskmode_file=$(mktemp /tmp/alpine-install-diskmode.XXXXXXXXXX) ||
+	die 'Failed to create temporary diskmode file'
+prepare_target_apkovl
+# swap не используем (решение по плану): SWAP_SIZE=0; ответ-файл может переопределить через DISKOPTS (-s)
+if ! SWAP_SIZE=0 DEFAULT_DISK=none \
+	setup-disk -w "$diskmode_file" -o "$APOT_OVL" -q ${DISKOPTS}; then
+	echo >&2
+	echo "ERROR: installation failed. The disk is NOT bootable: do not reboot." >&2
+	echo "Read the messages above (usually a package that could not be installed) and run apot-install again." >&2
+	exit 1
+fi
+rm -f "$APOT_OVL"
+
+diskmode=$(cat "$diskmode_file" 2>/dev/null)
+
+# setup lbu and apk cache unless installed sys on disk
+if [ "$diskmode" != "sys" ]; then
+	setup-lbu ${LBUOPTS}
+	setup-apkcache ${APKCACHEOPTS}
+	if [ -L "$ROOT"/etc/apk/cache ]; then
+		apk cache sync
+	fi
+fi

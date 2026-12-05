@@ -1,0 +1,42 @@
+#!/bin/sh
+# ApotPine: passwd для установщика. Ставится как /usr/local/sbin/passwd, только в live-окружении
+# (в установленную систему не попадает). Не ругается на слабые пароли.
+# С любыми аргументами, кроме одного имени пользователя, вызывает настоящий passwd.
+
+case "$#:$1" in
+	0:*) user=root;;
+	1:-*) exec busybox passwd "$@";;
+	1:*) user="$1";;
+	*) exec busybox passwd "$@";;
+esac
+
+trap 'stty echo 2>/dev/null; exit 130' INT TERM
+
+read_secret() {
+	printf %s "$1"
+	stty -echo 2>/dev/null
+	IFS= read -r secret
+	stty echo 2>/dev/null
+	printf '\n'
+}
+
+read_secret "New password: "; p1="$secret"
+read_secret "Retype password: "; p2="$secret"
+
+if [ -z "$p1" ]; then
+	echo "Password can't be empty" >&2
+	exit 1
+fi
+if [ "$p1" != "$p2" ]; then
+	echo "Passwords don't match" >&2
+	exit 1
+fi
+
+if command -v chpasswd >/dev/null 2>&1; then
+	printf '%s:%s\n' "$user" "$p1" | chpasswd -c sha512 2>/dev/null \
+		|| printf '%s:%s\n' "$user" "$p1" | chpasswd \
+		|| exit 1
+else
+	exec busybox passwd "$user"
+fi
+echo "passwd: password for $user changed by root"
