@@ -1,8 +1,5 @@
-<<<<<<< HEAD
-=======
 #!/bin/sh
 
->>>>>>> f053fd4 (v0.1)
 PROGRAM=setup-apkrepos
 PREFIX=/usr
 : ${LIBDIR=$PREFIX/lib}

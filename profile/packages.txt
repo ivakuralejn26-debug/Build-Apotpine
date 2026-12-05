@@ -1,7 +1,6 @@
 # default packet
 openssh
 doas
-fastfetch
 samba
 nfs-utils
 avahi

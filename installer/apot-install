@@ -1,12 +1,8 @@
-<<<<<<< HEAD
-
-=======
-`#!/bin/sh
+#!/bin/sh
 # Differences from the original:
 #   - Swap is not created (SWAP_SIZE=0);
 #   - No SSH server prompt: sshd is always enabled, and packages from packages.txt are downloaded in a single transaction during disk installation;
 #   - Mirror selection is handled by setup-apkrepos (shortened list, main + community);   
->>>>>>> f053fd4 (v0.1)
 
 PROGRAM=apot-install
 PREFIX=/usr
@@ -109,23 +105,16 @@ install_default_packages() {
 	rc-update --quiet add sshd default
 }
 
-add_target_branding() {
+add_target_greeting() {
 	local dir="$1" alpine_ver
-	mkdir -p "$dir"/etc/init.d "$dir"/etc/runlevels/default "$dir"/etc/xdg/fastfetch "$dir"/etc/apotpine
+	mkdir -p "$dir"/etc/init.d "$dir"/etc/runlevels/default
 
-	# greeting and web-panel
+	# greeting
 	cp "$APOT_SHARE/issue.installed" "$dir"/etc/issue
 	cp "$APOT_SHARE/motd.installed" "$dir"/etc/motd
 	cp "$APOT_SHARE/apot-issue.initd" "$dir"/etc/init.d/apot-issue
 	chmod 755 "$dir"/etc/init.d/apot-issue
 	ln -sf /etc/init.d/apot-issue "$dir"/etc/runlevels/default/apot-issue
-
-	mkdir -p "$dir"/usr/local/bin
-	cp "$APOT_SHARE/fastfetch.jsonc" "$dir"/etc/apotpine/fastfetch.jsonc
-	cp "$APOT_SHARE/logo.txt" "$dir"/etc/apotpine/logo.txt
-	cp "$APOT_SHARE/fastfetch-wrapper" "$dir"/usr/local/bin/fastfetch
-	chmod 755 "$dir"/usr/local/bin/fastfetch
-	ln -sf /etc/apotpine/fastfetch.jsonc "$dir"/etc/xdg/fastfetch/config.jsonc
 
 	alpine_ver="$(. "$ROOT"/etc/os-release 2>/dev/null; echo "$VERSION_ID")"
 	rm -f "$dir"/etc/os-release
@@ -151,7 +140,7 @@ prepare_target_apkovl() {
 	for pkg in $APOT_PKGS; do
 		grep -qxF "$pkg" "$dir"/etc/apk/world 2>/dev/null || echo "$pkg" >> "$dir"/etc/apk/world
 	done
-	add_target_branding "$dir"
+	add_target_greeting "$dir"
 	(cd "$dir" && tar -czf "$APOT_OVL" *) || die "Failed to create installation overlay"
 	rm -rf "$dir"
 }
