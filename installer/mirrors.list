@@ -1,4 +1,7 @@
-https://mirrors.alpinelinux.org/mirrors.txt
+# ApotPine: короткий список зеркал для установщика (ставится в /usr/share/apotpine/mirrors.list).
+# Формат: <базовый URL до /alpine, без версии>  <подпись в меню>
+# Список должен помещаться на один экран 80x24: скрипт покажет не больше (строк терминала - 10) записей.
+# Все адреса взяты из официального https://mirrors.alpinelinux.org/mirrors.txt (снимок 2026-10-31).
 https://dl-cdn.alpinelinux.org/alpine                       dl-cdn.alpinelinux.org (CDN, recommended)
 http://mirrors.edge.kernel.org/alpine                       mirrors.edge.kernel.org (kernel.org, global)
 http://mirror.5i.fi/alpine                                  mirror.5i.fi (Finland)

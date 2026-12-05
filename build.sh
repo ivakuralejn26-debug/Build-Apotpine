@@ -37,7 +37,9 @@ setup_environment() {
 	if ! id "$username" >/dev/null 2>&1; then
 		adduser -D "$username"
 	fi
-	addgroup "$username" abuild
+	if ! id -nG "$username" | tr ' ' '\n' | grep -qx abuild; then
+		addgroup "$username" abuild
+	fi
 
 	echo "Environment prepared for $username."
 	echo "Next, run as $username:"
@@ -73,6 +75,10 @@ build_iso() {
 
 	mkdir -p "$OUT" "$WORK"
 
+	# /tmp на небольшой ВМ - tmpfs в памяти: временные файлы mkimage кладём на диск
+	export TMPDIR="${TMPDIR:-$HOME/tmp}"
+	mkdir -p "$TMPDIR"
+
 	for d in "$WORK" "$OUT"; do
 		avail_kb="$(df -Pk "$d" | awk 'NR==2 {print $4}')"
 		if [ "${avail_kb:-0}" -lt 4194304 ]; then
@@ -97,7 +103,7 @@ case "${1:-build}" in
 		setup_environment "$@"
 		;;
 	build)
-		shift
+		[ "$#" -eq 0 ] || shift
 		[ "$#" -eq 0 ] || {
 			usage >&2
 			exit 1

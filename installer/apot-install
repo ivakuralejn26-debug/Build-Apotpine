@@ -1,8 +1,11 @@
 #!/bin/sh
+# ApotPine installer. Based on setup-alpine from alpine-conf 3.22.0 (MIT license,
+# https://gitlab.alpinelinux.org/alpine/alpine-conf), substantially modified.
+# The original copyright and license notice must be kept: see THIRD_PARTY.md.
 # Differences from the original:
 #   - Swap is not created (SWAP_SIZE=0);
 #   - No SSH server prompt: sshd is always enabled, and packages from packages.txt are downloaded in a single transaction during disk installation;
-#   - Mirror selection is handled by setup-apkrepos (shortened list, main + community);   
+#   - Mirror selection is handled by setup-apkrepos (shortened list, main + community);
 
 PROGRAM=apot-install
 PREFIX=/usr

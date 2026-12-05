@@ -1,4 +1,6 @@
 #!/sbin/openrc-run
+# ApotPine: приветствие на экране входа с адресом веб-панели.
+# Устанавливается apot-install только в УСТАНОВЛЕННУЮ систему (в live её нет).
 
 description="Write the ApotPine login greeting with the web panel address"
 

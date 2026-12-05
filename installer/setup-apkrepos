@@ -1,4 +1,14 @@
 #!/bin/sh
+# ApotPine replacement for setup-apkrepos from alpine-conf 3.22 (MIT license,
+# https://gitlab.alpinelinux.org/alpine/alpine-conf). The original copyright and
+# license notice must be kept: see THIRD_PARTY.md.
+# Differences from the original:
+#   - the repositories file is overwritten (not appended to), so there are no duplicates;
+#   - main and community are always enabled together;
+#   - no random / edit / show-mirrorlist options;
+#   - a short list from mirrors.list is shown instead of the full mirrors.txt,
+#     and it must fit on one terminal screen;
+#   - "f" tests only the mirrors from that list.
 
 PROGRAM=setup-apkrepos
 PREFIX=/usr
