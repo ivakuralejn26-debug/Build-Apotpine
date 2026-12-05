@@ -1,4 +1,12 @@
+<<<<<<< HEAD
 
+=======
+`#!/bin/sh
+# Differences from the original:
+#   - Swap is not created (SWAP_SIZE=0);
+#   - No SSH server prompt: sshd is always enabled, and packages from packages.txt are downloaded in a single transaction during disk installation;
+#   - Mirror selection is handled by setup-apkrepos (shortened list, main + community);   
+>>>>>>> f053fd4 (v0.1)
 
 PROGRAM=apot-install
 PREFIX=/usr
@@ -68,13 +76,6 @@ read_system_packages() {
 		| sed 's/[[:space:]]*#.*//'; } | awk '!seen[$0]++' | tr '\n' ' '
 }
 
-# Список пакетов системы читается без вопросов; sshd включается всегда.
-# В live-систему (она живёт в RAM) эти пакеты НЕ ставятся: на 512 МБ gcc и samba туда не поместятся.
-# Они добавляются в world устанавливаемой системы и скачиваются одной транзакцией apk
-# внутри setup-disk (см. prepare_target_apkovl).
-# apk add атомарный: одного несуществующего пакета достаточно, чтобы вся установка системы не
-# состоялась (на диске остаётся загрузчик без ядра: "No configuration file found").
-# Поэтому пакеты, которых нет в выбранных репозиториях, пропускаем с предупреждением.
 filter_available_packages() {
 	local pkg ok= skipped=
 	if ! apk search -e openssh 2>/dev/null | grep -q .; then
@@ -108,22 +109,17 @@ install_default_packages() {
 	rc-update --quiet add sshd default
 }
 
-# Приветствие, fastfetch и имя системы для УСТАНОВЛЕННОЙ системы: всё кладётся прямо в её apkovl
-# (live-система при этом не меняется)
 add_target_branding() {
 	local dir="$1" alpine_ver
 	mkdir -p "$dir"/etc/init.d "$dir"/etc/runlevels/default "$dir"/etc/xdg/fastfetch "$dir"/etc/apotpine
 
-	# приветствие с адресом веб-панели: служба обновляет /etc/issue при загрузке
+	# greeting and web-panel
 	cp "$APOT_SHARE/issue.installed" "$dir"/etc/issue
 	cp "$APOT_SHARE/motd.installed" "$dir"/etc/motd
 	cp "$APOT_SHARE/apot-issue.initd" "$dir"/etc/init.d/apot-issue
 	chmod 755 "$dir"/etc/init.d/apot-issue
 	ln -sf /etc/init.d/apot-issue "$dir"/etc/runlevels/default/apot-issue
 
-	# fastfetch: конфиг и логотип лежат в /etc/apotpine, а обёртка /usr/local/bin/fastfetch
-	# подключает конфиг сама (в какие системные каталоги fastfetch заглядывает сам, не подтверждено);
-	# ссылка в /etc/xdg/fastfetch оставлена на всякий случай
 	mkdir -p "$dir"/usr/local/bin
 	cp "$APOT_SHARE/fastfetch.jsonc" "$dir"/etc/apotpine/fastfetch.jsonc
 	cp "$APOT_SHARE/logo.txt" "$dir"/etc/apotpine/logo.txt
@@ -131,7 +127,6 @@ add_target_branding() {
 	chmod 755 "$dir"/usr/local/bin/fastfetch
 	ln -sf /etc/apotpine/fastfetch.jsonc "$dir"/etc/xdg/fastfetch/config.jsonc
 
-	# имя системы для fastfetch и других утилит (/etc/alpine-release не трогаем)
 	alpine_ver="$(. "$ROOT"/etc/os-release 2>/dev/null; echo "$VERSION_ID")"
 	rm -f "$dir"/etc/os-release
 	cat > "$dir"/etc/os-release <<__EOF__
@@ -143,17 +138,13 @@ PRETTY_NAME="ApotPine"
 __EOF__
 }
 
-# Собирает apkovl для целевой системы: текущая конфигурация live (lbu package) + пакеты системы в world.
-# Передаётся в setup-disk через -o, поэтому apk add --root скачивает всё одним запуском.
 prepare_target_apkovl() {
 	local dir pkg
 	APOT_OVL=/tmp/apot-target.apkovl.tar.gz
 	dir="$(mktemp -d /tmp/apot-ovl.XXXXXX)" || die "Failed to create temporary directory"
 	lbu package - | tar -C "$dir" -zx || die "Failed to package system configuration"
 	mkdir -p "$dir"/etc/apk
-	# локальные репозитории (ISO) в установленной системе не нужны
 	[ -f "$dir"/etc/apk/repositories ] && sed -i -e 's:^/:#/:' "$dir"/etc/apk/repositories
-	# world должен заканчиваться переводом строки
 	if [ -s "$dir"/etc/apk/world ] && [ -n "$(tail -c1 "$dir"/etc/apk/world)" ]; then
 		echo >> "$dir"/etc/apk/world
 	fi
@@ -226,7 +217,6 @@ if [ -f "$ROOT"/etc/network/interfaces ] && ! grep -q '^iface.*dhcp' "$ROOT"/etc
 	setup-dns ${DNSOPTS}
 fi
 
-# root password (passwd из /usr/local/sbin: без предупреждений о слабом пароле)
 if [ -z "$empty_root_password" ]; then
 	echo
 	print_heading2 " Root Password"
@@ -292,7 +282,6 @@ if ! is_kvm_clock && [ "$quick" != 1 ]; then
 	setup-ntp ${NTPOPTS}
 fi
 
-# apk mirror (наш setup-apkrepos)
 echo
 print_heading2 " APK Mirror"
 print_heading2 "------------"

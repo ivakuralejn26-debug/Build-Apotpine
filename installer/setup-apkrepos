@@ -1,3 +1,8 @@
+<<<<<<< HEAD
+=======
+#!/bin/sh
+
+>>>>>>> f053fd4 (v0.1)
 PROGRAM=setup-apkrepos
 PREFIX=/usr
 : ${LIBDIR=$PREFIX/lib}
@@ -24,7 +29,7 @@ usage() {
 	exit $1
 }
 
-# Версия репозитория: из уже настроенных репозиториев или из /etc/alpine-release
+
 get_alpine_release() {
 	local version="$(grep -Eom1 '[^/]+/main/?$' "${ROOT}"etc/apk/repositories 2>/dev/null | grep -Eo '^[^/]+' \
 		|| cat "${ROOT}"etc/alpine-release 2>/dev/null)"
@@ -36,8 +41,6 @@ get_alpine_release() {
 	esac
 }
 
-# Сколько записей помещается на экран: 3 строки заголовка setup-alpine, заголовок списка,
-# пустая строка, "f", "skip", пустая строка, приглашение, строка после Enter = 10 строк
 screen_max() {
 	local rows="$(stty size 2>/dev/null | cut -d' ' -f1)"
 	case "$rows" in ''|0|*[!0-9]*) rows=24;; esac
@@ -68,7 +71,7 @@ show_menu() {
 	echo
 }
 
-# Принимает базовый URL зеркала; лишние /main, /community и /vX.Y отбрасывает
+
 normalize_url() {
 	local u="${1%/}"
 	u="${u%/main}"

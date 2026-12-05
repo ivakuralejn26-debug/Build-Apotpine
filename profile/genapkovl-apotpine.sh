@@ -1,5 +1,5 @@
 #!/bin/sh -e
-# Генерирует apkovl: репозитории (main + community), world, службы (sshd), сеть.
+# generaitung apkovl: repository (main + community), world, service (sshd), network.
 HOSTNAME="$1"
 [ -n "$HOSTNAME" ] || { echo "usage: $0 hostname" >&2; exit 1; }
 
@@ -27,19 +27,19 @@ makefile root:root 0644 "$tmp/etc/hostname" <<EOF
 $HOSTNAME
 EOF
 
-# Репозитории: main + community
+# repository: main + community
 makefile root:root 0644 "$tmp/etc/apk/repositories" <<EOF
 $MIRROR/$BRANCH/main
 $MIRROR/$BRANCH/community
 EOF
 
-# Пакеты, которые должны стоять в системе
+# Package
 {
 	echo "alpine-base"
 	grep -vE '^[[:space:]]*(#|$)' "$PKGLIST" | sed 's/[[:space:]]*#.*//'
 } | makefile root:root 0644 "$tmp/etc/apk/world"
 
-# Сеть: DHCP на eth0 (пока заглушка, настройку по умолчанию ещё предстоит решить)
+
 makefile root:root 0644 "$tmp/etc/network/interfaces" <<EOF
 auto lo
 iface lo inet loopback
@@ -48,7 +48,7 @@ auto eth0
 iface eth0 inet dhcp
 EOF
 
-# Службы
+# service
 rc_add devfs sysinit
 rc_add dmesg sysinit
 rc_add mdev sysinit
@@ -69,9 +69,7 @@ rc_add mount-ro shutdown
 rc_add killprocs shutdown
 rc_add savecache shutdown
 
-# Установщик ApotPine (временно через overlay, пока нет пакета apotpine-conf).
-# /usr/local/sbin идёт в PATH раньше /usr/sbin: наши apot-install, setup-apkrepos и passwd
-# работают только в live-окружении и в установленную систему не попадают.
+
 INSTALLER_DIR="${APOTPINE_INSTALLER_DIR:?}"
 mkdir -p "$tmp/usr/local/sbin" "$tmp/usr/share/apotpine"
 makefile root:root 0755 "$tmp/usr/local/sbin/apot-install" < "$INSTALLER_DIR/apot-install"
@@ -86,7 +84,6 @@ makefile root:root 0644 "$tmp/usr/share/apotpine/fastfetch.jsonc" < "$INSTALLER_
 makefile root:root 0644 "$tmp/usr/share/apotpine/logo.txt" < "$INSTALLER_DIR/../branding/logo.txt"
 makefile root:root 0755 "$tmp/usr/share/apotpine/fastfetch-wrapper" < "$INSTALLER_DIR/../branding/fastfetch-wrapper"
 
-# Приветствие live-системы
 makefile root:root 0644 "$tmp/etc/issue" < "$INSTALLER_DIR/issue.live"
 makefile root:root 0644 "$tmp/etc/motd" < "$INSTALLER_DIR/motd.live"
 

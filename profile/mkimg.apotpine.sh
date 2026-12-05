@@ -1,4 +1,4 @@
-# Профиль mkimage для ApotPine. Копируется в aports/scripts/ скриптом build.sh.
+# profile mkimage for ApotPine. copy in aports/scripts/ scripts build.sh.
 
 profile_apotpine() {
 	profile_standard

@@ -1,6 +1,5 @@
 #!/bin/sh -e
 set -e
-# Сборка ISO ApotPine на ВМ build (Alpine). Запускать от обычного пользователя из группы abuild.
 HERE="$(cd "$(dirname "$0")" && pwd)"
 VER="$(cut -d. -f1,2 /etc/alpine-release)"
 BRANCH="v$VER"
@@ -27,11 +26,10 @@ export APOTPINE_BRANCH="$BRANCH" APOTPINE_MIRROR="$MIRROR"
 
 mkdir -p "$OUT" "$WORK"
 
-# нужно не меньше 4 ГБ свободного места под рабочий каталог и результат
 for d in "$WORK" "$OUT"; do
 	avail_kb="$(df -Pk "$d" | awk 'NR==2 {print $4}')"
 	if [ "${avail_kb:-0}" -lt 4194304 ]; then
-		echo "Мало места в $d: $((${avail_kb:-0} / 1024)) МБ, нужно не меньше 4096 МБ" >&2
+		echo "no space available" >&2
 		exit 1
 	fi
 done
@@ -42,4 +40,4 @@ sh mkimage.sh --tag "$TAG" --outdir "$OUT" --workdir "$WORK" --arch x86_64 \
 	--profile apotpine
 
 ( cd "$OUT" && sha256sum ./*.iso > SHA256SUMS )
-echo "Готово: $OUT"
+echo "Ready!: $OUT"
