@@ -14,7 +14,7 @@
 
 ```sh
 $ chmod +x build.sh
-# ./build.sh setup <User name>
+$ ./build.sh setup <User name>
 ```
 
 Скрипт установит инструменты сборки и добавит пользователя в группу `abuild`.
@@ -22,7 +22,7 @@ $ chmod +x build.sh
 Затем войдите под этим пользователем и создайте ключ сборщика:
 
 ```sh
-# abuild-keygen -a -i
+$ abuild-keygen -a -i
 ```
 
 ## 2. Сборка ISO
